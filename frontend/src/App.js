@@ -583,8 +583,10 @@ function App() {
             </button>
             {token && user ? (
               <div className="user-badge">
-                <span className="user-avatar">👤</span>
-                <span>{user.username || user.email}</span>
+                <span className="user-avatar" aria-hidden="true">
+                  {(user.username || user.email || '?').charAt(0).toUpperCase()}
+                </span>
+                <span className="user-name">{user.username || user.email}</span>
                 <button type="button" className="btn-logout" onClick={handleLogout}>
                   Log Out
                 </button>

@@ -177,9 +177,55 @@ button:disabled {
   margin-bottom: 4px;
 }
 
+.project-title-area {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.project-title-area h3,
+.project-title-area p {
+  overflow-wrap: anywhere;
+}
+
 .project-title-area p {
   color: #64748b;
   font-size: 13.5px;
+}
+
+.project-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+  font-size: 12px;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.badge-active {
+  background: #dcfce7;
+  color: #15803d;
+  border: 1px solid #86efac;
+}
+
+.badge-missing {
+  background: #f1f5f9;
+  color: #64748b;
+  border: 1px solid #e2e8f0;
+}
+
+.expand-chevron {
+  color: #64748b;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .project-header-actions {
@@ -729,14 +775,17 @@ button:disabled {
 }
 
 .user-avatar {
-  background: #e2e8f0;
-  width: 28px;
-  height: 28px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  width: 32px;
+  height: 32px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 700;
+  flex-shrink: 0;
 }
 
 .btn-sign-in {
@@ -1360,13 +1409,16 @@ button:disabled {
 .nav-brand-logo {
   height: 32px;
   width: auto;
+  max-width: 160px;
+  object-fit: contain;
   display: block;
 }
 
 .lockout-logo {
   display: block;
-  height: 140px;
-  width: auto;
+  width: 100%;
+  max-width: 420px;
+  height: auto;
   margin: 0 auto 24px;
 }
 
@@ -1532,7 +1584,10 @@ button:disabled {
 [data-theme="dark"] .nav-brand { color: #f1f5f9; }
 [data-theme="dark"] .nav-brand-badge { background: #1e3a5f; color: #60a5fa; border-color: #1d4ed8; }
 [data-theme="dark"] .user-badge { color: #cbd5e1; }
-[data-theme="dark"] .user-avatar { background: #33456b; }
+[data-theme="dark"] .user-avatar { background: #33456b; color: #e2e8f0; }
+[data-theme="dark"] .badge-active { background: #14532d; color: #86efac; border-color: #166534; }
+[data-theme="dark"] .badge-missing { background: #1e293b; color: #94a3b8; border-color: #33456b; }
+[data-theme="dark"] .expand-chevron { color: #94a3b8; }
 
 [data-theme="dark"] .lockout-banner h2 { color: #f1f5f9; }
 [data-theme="dark"] .lockout-banner p { color: #94a3b8; }
@@ -1573,3 +1628,184 @@ button:disabled {
 [data-theme="dark"] .success-text, [data-theme="dark"] .save-success-msg { color: #4ade80; }
 [data-theme="dark"] .error-text { color: #f87171; }
 [data-theme="dark"] .inspection-highlights-box { background: #2e1065; border-color: #6d28d9; color: #e2e8f0; }
+
+@media (max-width: 640px) {
+  .app {
+    padding: 18px 10px;
+  }
+
+  .navbar {
+    gap: 8px;
+    padding: 10px 12px;
+    margin-bottom: 18px;
+  }
+
+  .nav-brand {
+    gap: 7px;
+    min-width: 0;
+  }
+
+  .nav-brand-logo {
+    height: 28px;
+    max-width: 104px;
+    object-fit: contain;
+  }
+
+  .nav-brand-badge {
+    font-size: 10px;
+    padding: 2px 6px;
+    white-space: nowrap;
+  }
+
+  .nav-auth-controls {
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .theme-toggle-btn {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+
+  .user-badge {
+    gap: 8px;
+    min-width: 0;
+    font-size: 13px;
+  }
+
+  .user-avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 15px;
+  }
+
+  .user-name {
+    max-width: 110px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .btn-logout {
+    padding: 7px 10px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .btn-sign-in {
+    padding: 7px 12px;
+    font-size: 12.5px;
+    white-space: nowrap;
+  }
+
+  .header {
+    margin-bottom: 22px;
+  }
+
+  h1 {
+    font-size: 24px;
+    line-height: 1.2;
+  }
+
+  .subtitle {
+    font-size: 14px;
+    line-height: 1.45;
+    padding: 0 4px;
+  }
+
+  .subtitle code,
+  p code,
+  .helper-text code {
+    overflow-wrap: anywhere;
+  }
+
+  .lockout-banner {
+    padding: 28px 16px;
+  }
+
+  .lockout-logo {
+    margin-bottom: 20px;
+  }
+
+  .lockout-banner h2 {
+    font-size: 20px;
+  }
+
+  .form-section,
+  .projects-section {
+    padding: 16px;
+    border-radius: 8px;
+  }
+
+  .project-card-header {
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 14px;
+  }
+
+  .project-card-meta {
+    gap: 8px;
+    margin-left: auto;
+  }
+
+  .project-card-body {
+    padding: 14px;
+  }
+
+  .carousel-slide {
+    padding: 16px 12px;
+  }
+
+  .carousel-nav {
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .btn-carousel {
+    padding: 8px 10px;
+    font-size: 13px;
+  }
+
+  .step-actions {
+    align-items: stretch;
+  }
+
+  .step-actions button,
+  .save-action-row button {
+    min-height: 40px;
+  }
+}
+
+@media (max-width: 480px) {
+  .navbar {
+    padding: 10px;
+  }
+
+  .nav-brand-logo {
+    height: 26px;
+    max-width: 96px;
+  }
+
+  .user-name {
+    display: none;
+  }
+
+  .btn-logout {
+    padding: 7px 9px;
+  }
+
+  h1 {
+    font-size: 23px;
+  }
+
+  .project-card-meta {
+    width: 100%;
+    justify-content: space-between;
+    margin-left: 0;
+  }
+}
