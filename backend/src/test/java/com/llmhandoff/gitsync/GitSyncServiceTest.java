@@ -23,8 +23,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -147,5 +150,26 @@ class GitSyncServiceTest {
 
         assertEquals(1, synced.size());
         assertEquals(projectId, synced.get(0));
+    }
+
+    @Test
+    @DisplayName("handleGitHubWebhook skips projects when push ref does not match default branch")
+    void handleGitHubWebhook_ignoresNonMatchingRef() {
+        ReflectionTestUtils.setField(project, "id", projectId);
+        project.setRepoIdentifier("my-org/my-repo");
+        project.setDefaultBranch("main");
+
+        when(projectRepository.findByRepoIdentifier("my-org/my-repo")).thenReturn(List.of(project));
+
+        GitSyncService.MapPayload payload = new GitSyncService.MapPayload(
+                new GitSyncService.WebhookRepository("my-org/my-repo"),
+                "refs/heads/feature-x"
+        );
+
+        List<UUID> synced = gitSyncService.handleGitHubWebhook(payload);
+
+        assertTrue(synced.isEmpty());
+        verify(gitHubClient, never()).fetchManifestContent(anyString(), anyString());
+        verify(manifestService, never()).saveManifest(any(UUID.class), any(SaveManifestRequest.class));
     }
 }

@@ -110,6 +110,12 @@ public class GitSyncService {
 
         List<UUID> syncedProjectIds = new ArrayList<>();
         for (Project project : matchingProjects) {
+            String expectedRef = "refs/heads/" + project.getDefaultBranch();
+            if (payload.ref() == null || !expectedRef.equals(payload.ref())) {
+                log.info("Skipping sync for project {} — webhook ref {} does not match default branch {}",
+                        project.getId(), payload.ref(), project.getDefaultBranch());
+                continue;
+            }
             try {
                 syncProjectFromGit(project.getId());
                 syncedProjectIds.add(project.getId());

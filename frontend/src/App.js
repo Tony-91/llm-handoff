@@ -415,18 +415,33 @@ function App() {
   };
 
   const handleSyncGit = async (projectId) => {
+    // One key per logical sync: reused if the request fails and the user retries,
+    // cleared on success so the next manual sync is a new operation.
+    const idempotencyKey =
+      projectState[projectId]?.syncIdempotencyKey || crypto.randomUUID();
+
     setProjectState((prev) => ({
       ...prev,
-      [projectId]: { ...prev[projectId], syncingGit: true, errorMessage: null }
+      [projectId]: {
+        ...prev[projectId],
+        syncingGit: true,
+        errorMessage: null,
+        syncIdempotencyKey: idempotencyKey
+      }
     }));
 
     try {
       const response = await authFetch(`${API_BASE}/projects/${projectId}/sync-git`, {
-        method: 'POST'
+        method: 'POST',
+        headers: { 'Idempotency-Key': idempotencyKey }
       });
 
+      if (response.status === 409) {
+        throw new Error('A sync for this project is already in progress.');
+      }
+
       if (!response.ok) {
-        const errorData = await response.json();
+        const errorData = await response.json().catch(() => ({}));
         throw new Error(errorData.message || 'Failed to sync manifest from GitHub');
       }
 
@@ -447,7 +462,8 @@ function App() {
           rawInput: savedManifest.rawContent || JSON.stringify(savedManifest.parsedData, null, 2),
           isJsonValid: true,
           syncingGit: false,
-          syncSuccess: true
+          syncSuccess: true,
+          syncIdempotencyKey: null
         }
       }));
 

@@ -2,6 +2,8 @@ package com.llmhandoff.gitsync;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.llmhandoff.error.GlobalExceptionHandler;
+import com.llmhandoff.idempotency.IdempotencyKey;
+import com.llmhandoff.idempotency.IdempotencyService;
 import com.llmhandoff.manifest.ManifestData;
 import com.llmhandoff.manifest.ManifestResponse;
 import com.llmhandoff.project.Project;
@@ -24,10 +26,14 @@ import com.llmhandoff.auth.security.JwtTokenProvider;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -53,6 +59,12 @@ class GitSyncControllerTest {
 
     @MockitoBean
     private RepoInspectionService repoInspectionService;
+
+    @MockitoBean
+    private GitHubWebhookVerifier webhookVerifier;
+
+    @MockitoBean
+    private IdempotencyService idempotencyService;
 
     @Test
     @DisplayName("PUT /api/projects/{projectId}/git-config updates repository config")
@@ -89,6 +101,88 @@ class GitSyncControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.projectId").value(projectId.toString()))
                 .andExpect(jsonPath("$.schemaVersion").value("1.0"));
+
+        verify(idempotencyService, never()).tryStart(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("POST /api/projects/{projectId}/sync-git with Idempotency-Key executes and stores response")
+    void syncProjectFromGit_withIdempotencyKey_executes() throws Exception {
+        UUID projectId = UUID.randomUUID();
+        ManifestData parsed = new ManifestData("1.0", null, null, null, null);
+        ManifestResponse response = new ManifestResponse(UUID.randomUUID(), projectId, "1.0", parsed, "{}", Instant.now(), Instant.now());
+        IdempotencyKey claimRecord = new IdempotencyKey("key-123", "sync-git:" + projectId);
+
+        when(idempotencyService.tryStart("key-123", "sync-git:" + projectId))
+                .thenReturn(new IdempotencyService.Claim(claimRecord, IdempotencyService.ClaimType.EXECUTE));
+        when(gitSyncService.syncProjectFromGit(projectId)).thenReturn(response);
+
+        mockMvc.perform(post("/api/projects/{projectId}/sync-git", projectId)
+                        .header("Idempotency-Key", "key-123"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.projectId").value(projectId.toString()));
+
+        verify(idempotencyService).complete(eq(claimRecord), eq(200), anyString());
+    }
+
+    @Test
+    @DisplayName("POST /api/projects/{projectId}/sync-git replays stored response for repeated Idempotency-Key")
+    void syncProjectFromGit_withIdempotencyKey_replays() throws Exception {
+        UUID projectId = UUID.randomUUID();
+        ManifestData parsed = new ManifestData("1.0", null, null, null, null);
+        ManifestResponse response = new ManifestResponse(UUID.randomUUID(), projectId, "1.0", parsed, "{}", Instant.now(), Instant.now());
+        String storedJson = objectMapper.writeValueAsString(response);
+
+        IdempotencyKey record = new IdempotencyKey("key-123", "sync-git:" + projectId);
+        record.setStatusCode(200);
+        record.setResponseBody(storedJson);
+
+        when(idempotencyService.tryStart("key-123", "sync-git:" + projectId))
+                .thenReturn(new IdempotencyService.Claim(record, IdempotencyService.ClaimType.REPLAY));
+
+        mockMvc.perform(post("/api/projects/{projectId}/sync-git", projectId)
+                        .header("Idempotency-Key", "key-123"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.projectId").value(projectId.toString()));
+
+        verify(gitSyncService, never()).syncProjectFromGit(any());
+        verify(idempotencyService, never()).complete(any(), eq(200), anyString());
+    }
+
+    @Test
+    @DisplayName("POST /api/projects/{projectId}/sync-git returns 409 while same Idempotency-Key is in progress")
+    void syncProjectFromGit_withIdempotencyKey_inProgress() throws Exception {
+        UUID projectId = UUID.randomUUID();
+        IdempotencyKey record = new IdempotencyKey("key-123", "sync-git:" + projectId);
+
+        when(idempotencyService.tryStart("key-123", "sync-git:" + projectId))
+                .thenReturn(new IdempotencyService.Claim(record, IdempotencyService.ClaimType.IN_PROGRESS));
+
+        mockMvc.perform(post("/api/projects/{projectId}/sync-git", projectId)
+                        .header("Idempotency-Key", "key-123"))
+                .andExpect(status().isConflict());
+
+        verify(gitSyncService, never()).syncProjectFromGit(any());
+    }
+
+    @Test
+    @DisplayName("POST /api/projects/{projectId}/sync-git releases the idempotency claim when sync fails")
+    void syncProjectFromGit_withIdempotencyKey_releasesOnFailure() throws Exception {
+        UUID projectId = UUID.randomUUID();
+        IdempotencyKey claimRecord = new IdempotencyKey("key-123", "sync-git:" + projectId);
+
+        when(idempotencyService.tryStart("key-123", "sync-git:" + projectId))
+                .thenReturn(new IdempotencyService.Claim(claimRecord, IdempotencyService.ClaimType.EXECUTE));
+        when(gitSyncService.syncProjectFromGit(projectId))
+                .thenThrow(new GitSyncException("File not found on GitHub"));
+
+        mockMvc.perform(post("/api/projects/{projectId}/sync-git", projectId)
+                        .header("Idempotency-Key", "key-123"))
+                .andExpect(status().isBadRequest());
+
+        verify(idempotencyService).release(claimRecord);
+        verify(idempotencyService, never()).complete(any(), eq(200), anyString());
     }
 
     @Test
@@ -135,12 +229,39 @@ class GitSyncControllerTest {
 
         UUID projectId = UUID.randomUUID();
         when(gitSyncService.handleGitHubWebhook(any(GitSyncService.MapPayload.class))).thenReturn(List.of(projectId));
+        when(webhookVerifier.isValid(any(), any())).thenReturn(true);
 
         mockMvc.perform(post("/api/webhooks/github")
+                        .header("X-Hub-Signature-256", "sha256=deadbeef")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(payload)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.status").value("PROCESSED"))
                 .andExpect(jsonPath("$.syncedProjectCount").value(1));
+    }
+
+    @Test
+    @DisplayName("POST /api/webhooks/github returns 401 when signature is invalid")
+    void handleGitHubWebhook_invalidSignature() throws Exception {
+        when(webhookVerifier.isValid(any(), any())).thenReturn(false);
+
+        mockMvc.perform(post("/api/webhooks/github")
+                        .header("X-Hub-Signature-256", "sha256=bad")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"repository\":{\"full_name\":\"tonyortiz/my-app\"}}"))
+                .andExpect(status().isUnauthorized());
+
+        verify(gitSyncService, never()).handleGitHubWebhook(any());
+    }
+
+    @Test
+    @DisplayName("POST /api/webhooks/github returns 401 when signature header is missing")
+    void handleGitHubWebhook_missingSignature() throws Exception {
+        mockMvc.perform(post("/api/webhooks/github")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"repository\":{\"full_name\":\"tonyortiz/my-app\"}}"))
+                .andExpect(status().isUnauthorized());
+
+        verify(gitSyncService, never()).handleGitHubWebhook(any());
     }
 }
