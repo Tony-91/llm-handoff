@@ -53,7 +53,7 @@ class AuthControllerTest {
     void register_success() throws Exception {
         RegisterRequest request = new RegisterRequest("tony@example.com", "tony", "password123");
         UserResponse userResponse = new UserResponse(UUID.randomUUID(), "tony@example.com", "tony", AuthProvider.LOCAL);
-        AuthResponse response = new AuthResponse("mock.token", userResponse);
+        AuthResponse response = new AuthResponse("mock.token", "mock.refresh.token", userResponse);
 
         when(authService.register(any(RegisterRequest.class))).thenReturn(response);
 
@@ -81,7 +81,7 @@ class AuthControllerTest {
     void login_success() throws Exception {
         LoginRequest request = new LoginRequest("tony@example.com", "password123");
         UserResponse userResponse = new UserResponse(UUID.randomUUID(), "tony@example.com", "tony", AuthProvider.LOCAL);
-        AuthResponse response = new AuthResponse("mock.token", userResponse);
+        AuthResponse response = new AuthResponse("mock.token", "mock.refresh.token", userResponse);
 
         when(authService.login(any(LoginRequest.class))).thenReturn(response);
 

@@ -34,7 +34,7 @@ function AuthModal({ isOpen, onClose, onAuthSuccess }) {
         throw new Error(data.message || (tab === 'login' ? 'Failed to sign in' : 'Failed to register'));
       }
 
-      onAuthSuccess(data.token, data.user);
+      onAuthSuccess(data.token, data.refreshToken, data.user);
       onClose();
     } catch (err) {
       setError(err.message);

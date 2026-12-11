@@ -1,5 +1,7 @@
 package com.llmhandoff.auth.security;
 
+import com.llmhandoff.auth.RefreshTokenService;
+import com.llmhandoff.user.UserRepository;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -14,12 +16,18 @@ import org.springframework.web.util.UriComponentsBuilder;
 public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
 
     private final JwtTokenProvider tokenProvider;
+    private final RefreshTokenService refreshTokenService;
+    private final UserRepository userRepository;
     private final String frontendRedirectUrl;
 
     public OAuth2AuthenticationSuccessHandler(
             JwtTokenProvider tokenProvider,
+            RefreshTokenService refreshTokenService,
+            UserRepository userRepository,
             @Value("${app.oauth2.redirect-uri:http://localhost:3000}") String frontendRedirectUrl) {
         this.tokenProvider = tokenProvider;
+        this.refreshTokenService = refreshTokenService;
+        this.userRepository = userRepository;
         this.frontendRedirectUrl = frontendRedirectUrl;
     }
 
@@ -39,10 +47,18 @@ public class OAuth2AuthenticationSuccessHandler extends SimpleUrlAuthenticationS
 
     protected String determineTargetUrl(HttpServletRequest request, HttpServletResponse response,
                                         Authentication authentication) {
+        UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
         String token = tokenProvider.generateToken(authentication);
 
-        return UriComponentsBuilder.fromUriString(frontendRedirectUrl)
-                .queryParam("token", token)
-                .build().toUriString();
+        String refreshToken = userRepository.findById(principal.getId())
+                .map(refreshTokenService::issueRefreshToken)
+                .orElse(null);
+
+        UriComponentsBuilder builder = UriComponentsBuilder.fromUriString(frontendRedirectUrl)
+                .queryParam("token", token);
+        if (refreshToken != null) {
+            builder.queryParam("refreshToken", refreshToken);
+        }
+        return builder.build().toUriString();
     }
 }

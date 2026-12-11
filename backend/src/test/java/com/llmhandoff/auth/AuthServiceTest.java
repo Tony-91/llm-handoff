@@ -2,6 +2,7 @@ package com.llmhandoff.auth;
 
 import com.llmhandoff.auth.dto.AuthResponse;
 import com.llmhandoff.auth.dto.LoginRequest;
+import com.llmhandoff.auth.dto.RefreshRequest;
 import com.llmhandoff.auth.dto.RegisterRequest;
 import com.llmhandoff.auth.security.JwtTokenProvider;
 import com.llmhandoff.user.AuthProvider;
@@ -39,11 +40,15 @@ class AuthServiceTest {
     @Mock
     private JwtTokenProvider tokenProvider;
 
+    @Mock
+    private RefreshTokenService refreshTokenService;
+
     private AuthService authService;
 
     @BeforeEach
     void setUp() {
-        authService = new AuthService(userRepository, passwordEncoder, authenticationManager, tokenProvider);
+        authService = new AuthService(userRepository, passwordEncoder, authenticationManager,
+                tokenProvider, refreshTokenService);
     }
 
     @Test
@@ -56,11 +61,13 @@ class AuthServiceTest {
         User savedUser = new User("tony@example.com", "tony", "hashedPassword", AuthProvider.LOCAL, null);
         when(userRepository.save(any(User.class))).thenReturn(savedUser);
         when(tokenProvider.generateTokenFromUserId(any(), eq("tony@example.com"))).thenReturn("mock.jwt.token");
+        when(refreshTokenService.issueRefreshToken(savedUser)).thenReturn("mock.refresh.token");
 
         AuthResponse response = authService.register(request);
 
         assertNotNull(response);
         assertEquals("mock.jwt.token", response.token());
+        assertEquals("mock.refresh.token", response.refreshToken());
         assertEquals("tony@example.com", response.user().email());
         assertEquals("tony", response.user().username());
     }
@@ -85,11 +92,47 @@ class AuthServiceTest {
 
         User user = new User("tony@example.com", "tony", "hashedPassword", AuthProvider.LOCAL, null);
         when(userRepository.findByEmail("tony@example.com")).thenReturn(Optional.of(user));
+        when(refreshTokenService.issueRefreshToken(user)).thenReturn("mock.refresh.token");
 
         AuthResponse response = authService.login(request);
 
         assertNotNull(response);
         assertEquals("mock.jwt.token", response.token());
+        assertEquals("mock.refresh.token", response.refreshToken());
         assertEquals("tony@example.com", response.user().email());
+    }
+
+    @Test
+    void refresh_success_rotatesTokens() {
+        User user = new User("tony@example.com", "tony", "hashedPassword", AuthProvider.LOCAL, null);
+        RefreshRequest request = new RefreshRequest("old.refresh.token");
+
+        when(refreshTokenService.rotate("old.refresh.token")).thenReturn(user);
+        when(tokenProvider.generateTokenFromUserId(any(), eq("tony@example.com"))).thenReturn("new.jwt.token");
+        when(refreshTokenService.issueRefreshToken(user)).thenReturn("new.refresh.token");
+
+        AuthResponse response = authService.refresh(request);
+
+        assertEquals("new.jwt.token", response.token());
+        assertEquals("new.refresh.token", response.refreshToken());
+        verify(refreshTokenService).rotate("old.refresh.token");
+    }
+
+    @Test
+    void refresh_invalidToken_propagates() {
+        RefreshRequest request = new RefreshRequest("bad.token");
+        when(refreshTokenService.rotate("bad.token"))
+                .thenThrow(new InvalidRefreshTokenException("Refresh token is invalid or expired"));
+
+        assertThrows(InvalidRefreshTokenException.class, () -> authService.refresh(request));
+    }
+
+    @Test
+    void logout_revokesRefreshToken() {
+        RefreshRequest request = new RefreshRequest("refresh.token");
+
+        authService.logout(request);
+
+        verify(refreshTokenService).revoke("refresh.token");
     }
 }

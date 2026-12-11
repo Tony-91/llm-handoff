@@ -105,3 +105,33 @@ API boundaries never expose JPA entities directly. Every request body and respon
 
 **Why:** entities can contain sensitive fields, lazy associations, and schema details that should not leak to clients. A separate DTO per operation lets the API contract evolve independently of the database schema — adding a column does not automatically add it to every response.
 
+
+# 💎 Request validation on a DTO
+
+**Validate at the boundary, reject early, return a proper 400.** Rules live on the DTO, enforcement happens before any business logic runs:
+
+```java
+// DTO — rules declared once, enforced at the controller edge
+public record RegisterRequest(
+    @NotBlank String username,
+    @Email String email,
+    @Size(min = 8, max = 100) String password
+) {}
+
+// Controller — @Valid triggers validation before the method body runs
+@PostMapping("/auth/register")
+public UserResponse register(@Valid @RequestBody RegisterRequest req) { ... }
+```
+
+Bad input never reaches the service. A `@RestControllerAdvice` catches `MethodArgumentNotValidException` and returns `400 Bad Request` with a consistent error body:
+
+```json
+{
+  "status": 400,
+  "error": "Validation failed",
+  "details": {
+    "email": "must be a well-formed email address",
+    "password": "size must be between 8 and 100"
+  }
+}
+```

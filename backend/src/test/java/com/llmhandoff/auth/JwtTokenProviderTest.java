@@ -12,10 +12,11 @@ class JwtTokenProviderTest {
     private JwtTokenProvider tokenProvider;
     private final String secret = "LLMHandoffSecretKeyMustBeVeryLongForHS512AlgorithmSecurity20261008SecureKeyForAuth";
     private final long expirationMs = 3600000; // 1 hour
+    private final long refreshExpirationMs = 2592000000L; // 30 days
 
     @BeforeEach
     void setUp() {
-        tokenProvider = new JwtTokenProvider(secret, expirationMs);
+        tokenProvider = new JwtTokenProvider(secret, expirationMs, refreshExpirationMs);
     }
 
     @Test
@@ -28,6 +29,29 @@ class JwtTokenProviderTest {
         assertNotNull(token);
         assertTrue(tokenProvider.validateToken(token));
         assertEquals(userId, tokenProvider.getUserIdFromJWT(token));
+    }
+
+    @Test
+    void validateToken_refreshToken_returnsFalse() {
+        UUID userId = UUID.randomUUID();
+        String refreshToken = tokenProvider.generateRefreshToken(userId);
+
+        assertFalse(tokenProvider.validateToken(refreshToken));
+    }
+
+    @Test
+    void getUserIdFromRefreshToken_success() {
+        UUID userId = UUID.randomUUID();
+        String refreshToken = tokenProvider.generateRefreshToken(userId);
+
+        assertEquals(userId, tokenProvider.getUserIdFromRefreshToken(refreshToken));
+    }
+
+    @Test
+    void getUserIdFromRefreshToken_accessToken_throws() {
+        String accessToken = tokenProvider.generateTokenFromUserId(UUID.randomUUID(), "test@example.com");
+
+        assertThrows(IllegalArgumentException.class, () -> tokenProvider.getUserIdFromRefreshToken(accessToken));
     }
 
     @Test

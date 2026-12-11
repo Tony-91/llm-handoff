@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import './App.css';
 import AuthModal from './components/AuthModal';
 
@@ -12,6 +12,7 @@ const HANDOFF_STEPS = [
 
 function App() {
   const [token, setToken] = useState(() => localStorage.getItem('auth_token') || '');
+  const [refreshToken, setRefreshToken] = useState(() => localStorage.getItem('auth_refresh_token') || '');
   const [user, setUser] = useState(() => {
     const saved = localStorage.getItem('auth_user');
     return saved ? JSON.parse(saved) : null;
@@ -41,28 +42,68 @@ function App() {
   // Expandable cards state: map of projectId -> { ... }
   const [projectState, setProjectState] = useState({});
 
-  // Helper authenticated fetch
+  // Single in-flight refresh shared by concurrent 401s — refresh tokens rotate,
+  // so parallel refresh calls would look like token reuse and revoke the session.
+  const refreshPromiseRef = useRef(null);
+
+  const refreshTokens = useCallback(async () => {
+    const storedRefreshToken = localStorage.getItem('auth_refresh_token');
+    if (!storedRefreshToken) return null;
+
+    if (!refreshPromiseRef.current) {
+      refreshPromiseRef.current = fetch(`${API_BASE}/auth/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: storedRefreshToken })
+      })
+        .then(async (res) => {
+          if (!res.ok) return null;
+          const data = await res.json();
+          localStorage.setItem('auth_token', data.token);
+          localStorage.setItem('auth_refresh_token', data.refreshToken);
+          if (data.user) {
+            setUser(data.user);
+            localStorage.setItem('auth_user', JSON.stringify(data.user));
+          }
+          setToken(data.token);
+          setRefreshToken(data.refreshToken);
+          return data;
+        })
+        .catch(() => null)
+        .finally(() => { refreshPromiseRef.current = null; });
+    }
+    return refreshPromiseRef.current;
+  }, []);
+
+  // Helper authenticated fetch: on 401, refresh the access token once and retry
   const authFetch = useCallback(
     async (url, options = {}) => {
-      const headers = {
-        ...(options.headers || {})
+      const doFetch = (authToken) => {
+        const headers = { ...(options.headers || {}) };
+        if (authToken) {
+          headers['Authorization'] = `Bearer ${authToken}`;
+        }
+        return fetch(url, { ...options, headers });
       };
 
-      if (token) {
-        headers['Authorization'] = `Bearer ${token}`;
+      let res = await doFetch(token);
+
+      if (res.status === 401 && refreshToken) {
+        const refreshed = await refreshTokens();
+        if (refreshed) {
+          res = await doFetch(refreshed.token);
+        }
       }
 
-      const res = await fetch(url, { ...options, headers });
-
       if (res.status === 401) {
-        // Token expired or invalid
+        // Token expired or invalid and refresh failed
         handleLogout();
         setIsAuthModalOpen(true);
       }
 
       return res;
     },
-    [token]
+    [token, refreshToken, refreshTokens]
   );
 
   const fetchCurrentUser = useCallback(async (authToken) => {
@@ -86,10 +127,15 @@ function App() {
   useEffect(() => {
     const urlParams = new URLSearchParams(window.location.search);
     const tokenFromUrl = urlParams.get('token');
+    const refreshTokenFromUrl = urlParams.get('refreshToken');
 
     if (tokenFromUrl) {
       localStorage.setItem('auth_token', tokenFromUrl);
       setToken(tokenFromUrl);
+      if (refreshTokenFromUrl) {
+        localStorage.setItem('auth_refresh_token', refreshTokenFromUrl);
+        setRefreshToken(refreshTokenFromUrl);
+      }
       fetchCurrentUser(tokenFromUrl);
 
       // Clean up token from browser URL
@@ -100,19 +146,34 @@ function App() {
     }
   }, [fetchCurrentUser, token, user]);
 
-  const handleAuthSuccess = (newToken, newUser) => {
+  const handleAuthSuccess = (newToken, newRefreshToken, newUser) => {
     setToken(newToken);
+    setRefreshToken(newRefreshToken || '');
     setUser(newUser);
     localStorage.setItem('auth_token', newToken);
+    if (newRefreshToken) {
+      localStorage.setItem('auth_refresh_token', newRefreshToken);
+    }
     localStorage.setItem('auth_user', JSON.stringify(newUser));
   };
 
   const handleLogout = () => {
+    const storedRefreshToken = localStorage.getItem('auth_refresh_token');
+    if (storedRefreshToken) {
+      // Revoke the refresh token server-side; fire-and-forget so logout never blocks.
+      fetch(`${API_BASE}/auth/logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: storedRefreshToken })
+      }).catch(() => {});
+    }
     setToken('');
+    setRefreshToken('');
     setUser(null);
     setProjects([]);
     setProjectState({});
     localStorage.removeItem('auth_token');
+    localStorage.removeItem('auth_refresh_token');
     localStorage.removeItem('auth_user');
   };
 

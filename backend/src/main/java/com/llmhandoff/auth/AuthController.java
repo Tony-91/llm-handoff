@@ -2,6 +2,7 @@ package com.llmhandoff.auth;
 
 import com.llmhandoff.auth.dto.AuthResponse;
 import com.llmhandoff.auth.dto.LoginRequest;
+import com.llmhandoff.auth.dto.RefreshRequest;
 import com.llmhandoff.auth.dto.RegisterRequest;
 import com.llmhandoff.auth.dto.UserResponse;
 import com.llmhandoff.auth.security.UserPrincipal;
@@ -39,6 +40,18 @@ public class AuthController {
     public ResponseEntity<AuthResponse> login(@Valid @RequestBody LoginRequest request) {
         AuthResponse response = authService.login(request);
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/refresh")
+    public ResponseEntity<AuthResponse> refresh(@Valid @RequestBody RefreshRequest request) {
+        AuthResponse response = authService.refresh(request);
+        return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(@Valid @RequestBody RefreshRequest request) {
+        authService.logout(request);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/me")

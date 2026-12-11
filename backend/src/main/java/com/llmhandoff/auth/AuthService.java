@@ -2,6 +2,7 @@ package com.llmhandoff.auth;
 
 import com.llmhandoff.auth.dto.AuthResponse;
 import com.llmhandoff.auth.dto.LoginRequest;
+import com.llmhandoff.auth.dto.RefreshRequest;
 import com.llmhandoff.auth.dto.RegisterRequest;
 import com.llmhandoff.auth.dto.UserResponse;
 import com.llmhandoff.auth.security.JwtTokenProvider;
@@ -22,15 +23,18 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final AuthenticationManager authenticationManager;
     private final JwtTokenProvider tokenProvider;
+    private final RefreshTokenService refreshTokenService;
 
     public AuthService(UserRepository userRepository,
                        PasswordEncoder passwordEncoder,
                        AuthenticationManager authenticationManager,
-                       JwtTokenProvider tokenProvider) {
+                       JwtTokenProvider tokenProvider,
+                       RefreshTokenService refreshTokenService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.authenticationManager = authenticationManager;
         this.tokenProvider = tokenProvider;
+        this.refreshTokenService = refreshTokenService;
     }
 
     @Transactional
@@ -51,11 +55,12 @@ public class AuthService {
 
         User savedUser = userRepository.save(user);
         String token = tokenProvider.generateTokenFromUserId(savedUser.getId(), savedUser.getEmail());
+        String refreshToken = refreshTokenService.issueRefreshToken(savedUser);
 
-        return new AuthResponse(token, UserResponse.fromEntity(savedUser));
+        return new AuthResponse(token, refreshToken, UserResponse.fromEntity(savedUser));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public AuthResponse login(LoginRequest request) {
         String normalizedEmail = request.email().trim().toLowerCase();
 
@@ -66,7 +71,22 @@ public class AuthService {
         String token = tokenProvider.generateToken(authentication);
         User user = userRepository.findByEmail(normalizedEmail)
                 .orElseThrow(() -> new IllegalArgumentException("User not found with email: " + normalizedEmail));
+        String refreshToken = refreshTokenService.issueRefreshToken(user);
 
-        return new AuthResponse(token, UserResponse.fromEntity(user));
+        return new AuthResponse(token, refreshToken, UserResponse.fromEntity(user));
+    }
+
+    @Transactional
+    public AuthResponse refresh(RefreshRequest request) {
+        User user = refreshTokenService.rotate(request.refreshToken());
+        String token = tokenProvider.generateTokenFromUserId(user.getId(), user.getEmail());
+        String newRefreshToken = refreshTokenService.issueRefreshToken(user);
+
+        return new AuthResponse(token, newRefreshToken, UserResponse.fromEntity(user));
+    }
+
+    @Transactional
+    public void logout(RefreshRequest request) {
+        refreshTokenService.revoke(request.refreshToken());
     }
 }

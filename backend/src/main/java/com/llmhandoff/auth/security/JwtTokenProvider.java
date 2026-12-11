@@ -8,6 +8,7 @@ import io.jsonwebtoken.UnsupportedJwtException;
 import io.jsonwebtoken.security.Keys;
 import io.jsonwebtoken.security.SignatureException;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Date;
 import java.util.UUID;
 import javax.crypto.SecretKey;
@@ -22,14 +23,20 @@ public class JwtTokenProvider {
 
     private static final Logger log = LoggerFactory.getLogger(JwtTokenProvider.class);
 
+    public static final String TOKEN_TYPE_ACCESS = "access";
+    public static final String TOKEN_TYPE_REFRESH = "refresh";
+
     private final SecretKey key;
     private final long jwtExpirationMs;
+    private final long refreshExpirationMs;
 
     public JwtTokenProvider(
             @Value("${app.jwt.secret:LLMHandoffSecretKeyMustBeVeryLongForHS512AlgorithmSecurity20261008}") String jwtSecret,
-            @Value("${app.jwt.expiration-ms:86400000}") long jwtExpirationMs) {
+            @Value("${app.jwt.expiration-ms:86400000}") long jwtExpirationMs,
+            @Value("${app.jwt.refresh-expiration-ms:2592000000}") long refreshExpirationMs) {
         this.key = Keys.hmacShaKeyFor(jwtSecret.getBytes(StandardCharsets.UTF_8));
         this.jwtExpirationMs = jwtExpirationMs;
+        this.refreshExpirationMs = refreshExpirationMs;
     }
 
     public String generateToken(Authentication authentication) {
@@ -44,26 +51,56 @@ public class JwtTokenProvider {
         return Jwts.builder()
                 .subject(userId.toString())
                 .claim("email", email)
+                .claim("type", TOKEN_TYPE_ACCESS)
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(key)
                 .compact();
     }
 
+    public String generateRefreshToken(UUID userId) {
+        Date now = new Date();
+        Date expiryDate = new Date(now.getTime() + refreshExpirationMs);
+
+        return Jwts.builder()
+                .subject(userId.toString())
+                .claim("type", TOKEN_TYPE_REFRESH)
+                .issuedAt(now)
+                .expiration(expiryDate)
+                .signWith(key)
+                .compact();
+    }
+
+    public Instant getRefreshTokenExpiresAt() {
+        return Instant.now().plusMillis(refreshExpirationMs);
+    }
+
     public UUID getUserIdFromJWT(String token) {
-        Claims claims = Jwts.parser()
+        return UUID.fromString(parseClaims(token).getSubject());
+    }
+
+    public UUID getUserIdFromRefreshToken(String token) {
+        Claims claims = parseClaims(token);
+        if (!TOKEN_TYPE_REFRESH.equals(claims.get("type", String.class))) {
+            throw new IllegalArgumentException("Token is not a refresh token");
+        }
+        return UUID.fromString(claims.getSubject());
+    }
+
+    private Claims parseClaims(String token) {
+        return Jwts.parser()
                 .verifyWith(key)
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
-
-        return UUID.fromString(claims.getSubject());
     }
 
     public boolean validateToken(String authToken) {
         try {
-            Jwts.parser().verifyWith(key).build().parseSignedClaims(authToken);
-            return true;
+            Claims claims = parseClaims(authToken);
+            // Refresh tokens are only accepted by the dedicated refresh endpoint,
+            // never as Bearer credentials on API requests.
+            return !TOKEN_TYPE_REFRESH.equals(claims.get("type", String.class));
         } catch (SignatureException ex) {
             log.error("Invalid JWT signature");
         } catch (MalformedJwtException ex) {
