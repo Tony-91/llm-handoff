@@ -9,6 +9,10 @@ import com.llmhandoff.project.Project;
 import com.llmhandoff.project.ProjectResponse;
 import com.llmhandoff.project.UpdateGitConfigRequest;
 import jakarta.validation.Valid;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -24,8 +28,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api")
+@RequestMapping("/api/v1")
 public class GitSyncController {
+
+    private static final String GITHUB_WEBHOOK_SCOPE = "github-webhook";
 
     private final GitSyncService gitSyncService;
     private final RepoInspectionService repoInspectionService;
@@ -110,7 +116,7 @@ public class GitSyncController {
      * Verifies the X-Hub-Signature-256 HMAC before processing the payload.
      */
     @PostMapping("/webhooks/github")
-    public ResponseEntity<Map<String, Object>> handleGitHubWebhook(
+    public ResponseEntity<?> handleGitHubWebhook(
             @RequestBody String rawBody,
             @RequestHeader(value = "X-Hub-Signature-256", required = false) String signature
     ) {
@@ -118,19 +124,47 @@ public class GitSyncController {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
         }
 
+        IdempotencyService.Claim claim = idempotencyService.tryStart(contentHash(rawBody), GITHUB_WEBHOOK_SCOPE);
+        if (claim.type() == IdempotencyService.ClaimType.REPLAY) {
+            return replayResponse(claim.record());
+        }
+        if (claim.type() == IdempotencyService.ClaimType.IN_PROGRESS) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).build();
+        }
+
         GitSyncService.MapPayload payload;
         try {
             payload = objectMapper.readValue(rawBody, GitSyncService.MapPayload.class);
         } catch (JsonProcessingException e) {
+            releaseClaim(claim);
             throw new IllegalArgumentException("Invalid webhook payload");
         }
 
-        List<UUID> syncedProjects = gitSyncService.handleGitHubWebhook(payload);
-        return ResponseEntity.ok(Map.of(
-                "status", "PROCESSED",
-                "syncedProjectCount", syncedProjects.size(),
-                "syncedProjectIds", syncedProjects
-        ));
+        try {
+            List<UUID> syncedProjects = gitSyncService.handleGitHubWebhook(payload);
+            Map<String, Object> response = Map.of(
+                    "status", "PROCESSED",
+                    "syncedProjectCount", syncedProjects.size(),
+                    "syncedProjectIds", syncedProjects
+            );
+            idempotencyService.complete(claim.record(), HttpStatus.OK.value(), objectMapper.writeValueAsString(response));
+            return ResponseEntity.ok(response);
+        } catch (JsonProcessingException e) {
+            releaseClaim(claim);
+            throw new IllegalStateException("Failed to serialize webhook response", e);
+        } catch (RuntimeException e) {
+            releaseClaim(claim);
+            throw e;
+        }
+    }
+
+    private String contentHash(String rawBody) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            return "sha256:" + HexFormat.of().formatHex(digest.digest(rawBody.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 algorithm is unavailable", e);
+        }
     }
 
     private ResponseEntity<String> replayResponse(IdempotencyKey record) {

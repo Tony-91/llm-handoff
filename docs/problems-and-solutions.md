@@ -35,9 +35,11 @@ sequenceDiagram
     C->>S: POST /sync-git<br/>Idempotency-Key: uuid-2 (new key)
     S->>DB: key uuid-2 seen before?
     DB-->>S: no → execute normally
+
+    Note over C,S: Same logical action → same idempotency key → execute at most once<br/>New logical action → new idempotency key → execute independently
 ```
 
-**Implementation:** `com.llmhandoff.idempotency` package — `IdempotencyKey` entity + `idempotency_keys` table (Flyway V5, unique `(idempotency_key, scope)`), `IdempotencyService.tryStart()` claims the key via `INSERT` before executing (`EXECUTE` / `REPLAY` / `IN_PROGRESS` → 409), `complete()` stores the serialized response, `release()` deletes the claim on failure so retries run fresh. Wired into `GitSyncController.syncProjectFromGit`; reusable for other POST endpoints. Webhook path uses content-hash dedup instead since GitHub can't send idempotency keys (not yet implemented).
+**Implementation:** `com.llmhandoff.idempotency` package — `IdempotencyKey` entity + `idempotency_keys` table (Flyway V5, unique `(idempotency_key, scope)`), `IdempotencyService.tryStart()` claims the key via `INSERT` before executing (`EXECUTE` / `REPLAY` / `IN_PROGRESS` → 409), `complete()` stores the serialized response, `release()` deletes the claim on failure so retries run fresh. Wired into `GitSyncController.syncProjectFromGit`; reusable for other POST endpoints. The webhook path uses the same service with a SHA-256 hash of the raw payload as its idempotency key (see the 2026-12-10 entry above).
 
 ---
 
@@ -56,14 +58,21 @@ flowchart LR
     B -- yes --> C[recompute HMAC-SHA256<br/>secret + raw body]
     C --> D{constant-time<br/>compare}
     D -- mismatch --> Z
-    D -- match --> E[handleGitHubWebhook<br/>sync matching projects]
-    E --> F[200 OK]
+    D -- match --> E{"Idempotency claim<br/>SHA-256(raw body)<br/>scope: github-webhook"}
+    E -- EXECUTE --> F[parse payload<br/>handleGitHubWebhook]
+    E -- REPLAY --> R[replay stored response]
+    E -- IN_PROGRESS --> Q[409 Conflict]
+    F --> G[200 OK]
 
     style Z fill:#fdd,stroke:#c00
-    style F fill:#dfd,stroke:#0a0
+    style Q fill:#ffd,stroke:#c90
+    style R fill:#eef,stroke:#48c
+    style G fill:#dfd,stroke:#0a0
 ```
 
-**Implementation:** `GitHubWebhookVerifier` recomputes `HMAC-SHA256(app.github.webhook-secret, rawBody)` and constant-time compares (`MessageDigest.isEqual`) against `X-Hub-Signature-256`; controller rejects with 401 before parsing. Fails closed when `GITHUB_WEBHOOK_SECRET` is unset — set it to the secret configured in the GitHub repo's webhook settings. `GitSyncService.handleGitHubWebhook` now also skips projects whose `defaultBranch` doesn't match the push `ref`. Response still returns `syncedProjectIds`, safe now that only GitHub can call the endpoint.
+**Implementation:** `GitHubWebhookVerifier` recomputes `HMAC-SHA256(app.github.webhook-secret, rawBody)` and constant-time compares (`MessageDigest.isEqual`) against `X-Hub-Signature-256`; controller rejects with 401 before parsing or claiming idempotency. Fails closed when `GITHUB_WEBHOOK_SECRET` is unset — set it to the secret configured in the GitHub repo's webhook settings. `GitSyncService.handleGitHubWebhook` now also skips projects whose `defaultBranch` doesn't match the push `ref`. Response still returns `syncedProjectIds`, safe now that only GitHub can call the endpoint.
+
+**Idempotency:** After signature verification, the controller computes `SHA-256(rawBody)` and calls `IdempotencyService.tryStart(hash, "github-webhook")`. `EXECUTE` parses the payload and syncs matching projects, `REPLAY` returns the stored response without reprocessing, and `IN_PROGRESS` returns 409. Successful responses are stored with `complete()`; failures call `release()` so a retry can execute fresh. Webhook project syncs are all-or-nothing: a sync failure propagates, rolls back the transaction, releases the claim, and returns non-2xx so a redelivery can retry instead of replaying a partial `200`.
 
 **Attack it prevents:**
 

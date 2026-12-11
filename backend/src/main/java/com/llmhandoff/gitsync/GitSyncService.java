@@ -119,8 +119,9 @@ public class GitSyncService {
             try {
                 syncProjectFromGit(project.getId());
                 syncedProjectIds.add(project.getId());
-            } catch (Exception e) {
+            } catch (RuntimeException e) {
                 log.error("Webhook triggered sync failed for project {}: {}", project.getId(), e.getMessage());
+                throw e;
             }
         }
 

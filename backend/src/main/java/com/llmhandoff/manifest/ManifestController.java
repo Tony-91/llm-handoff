@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/projects/{projectId}")
+@RequestMapping("/api/v1/projects/{projectId}")
 public class ManifestController {
 
     private final ManifestService manifestService;
@@ -32,7 +32,7 @@ public class ManifestController {
         UUID userId = userPrincipal != null ? userPrincipal.getId() : null;
         ManifestResponse response = manifestService.saveManifest(projectId, request, userId);
         return ResponseEntity
-                .created(URI.create("/api/projects/" + projectId + "/manifest"))
+                .created(URI.create("/api/v1/projects/" + projectId + "/manifest"))
                 .body(response);
     }
 

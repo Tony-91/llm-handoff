@@ -2,7 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import './App.css';
 import AuthModal from './components/AuthModal';
 
-const API_BASE = '/api';
+const API_BASE = '/api/v1';
 
 const HANDOFF_STEPS = [
   { title: 'GitHub Integration & Sync' },

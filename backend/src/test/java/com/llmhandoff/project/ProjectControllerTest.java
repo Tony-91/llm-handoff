@@ -61,7 +61,7 @@ class ProjectControllerTest {
 
         when(projectService.createProject(any(CreateProjectRequest.class), any())).thenReturn(project);
 
-        mockMvc.perform(post("/api/projects")
+        mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
@@ -73,7 +73,7 @@ class ProjectControllerTest {
     void createProject_whenBlankName_returnsBadRequest() throws Exception {
         CreateProjectRequest request = new CreateProjectRequest("", "Test Description");
 
-        mockMvc.perform(post("/api/projects")
+        mockMvc.perform(post("/api/v1/projects")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
@@ -87,7 +87,7 @@ class ProjectControllerTest {
 
         when(projectService.getProjectsForUser(any())).thenReturn(List.of(p1, p2));
 
-        mockMvc.perform(get("/api/projects"))
+        mockMvc.perform(get("/api/v1/projects"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].name").value("Project 1"))
@@ -98,7 +98,7 @@ class ProjectControllerTest {
     void getProjectById_returnsProject() throws Exception {
         when(projectService.getProjectByIdAndUser(eq(projectId), any())).thenReturn(project);
 
-        mockMvc.perform(get("/api/projects/{id}", projectId))
+        mockMvc.perform(get("/api/v1/projects/{id}", projectId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.name").value("Test Project"))
                 .andExpect(jsonPath("$.description").value("Test Description"));
@@ -109,7 +109,7 @@ class ProjectControllerTest {
         when(projectService.getProjectByIdAndUser(eq(projectId), any()))
                 .thenThrow(new ProjectNotFoundException("Project not found with id: " + projectId));
 
-        mockMvc.perform(get("/api/projects/{id}", projectId))
+        mockMvc.perform(get("/api/v1/projects/{id}", projectId))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("Project not found with id: " + projectId));
     }

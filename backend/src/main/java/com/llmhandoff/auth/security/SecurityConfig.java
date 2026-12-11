@@ -62,7 +62,7 @@ public class SecurityConfig {
                 )
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        .requestMatchers("/api/auth/**", "/oauth2/**", "/login/**", "/api/health/**", "/api/webhooks/**").permitAll()
+                        .requestMatchers("/api/v1/auth/**", "/oauth2/**", "/login/**", "/api/v1/health/**", "/api/v1/webhooks/**").permitAll()
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
                         // Prometheus scrapes over the internal container network only; the management port is never published.
                         .requestMatchers(EndpointRequest.to(PrometheusScrapeEndpoint.class)).permitAll()

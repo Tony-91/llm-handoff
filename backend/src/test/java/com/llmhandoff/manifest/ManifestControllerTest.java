@@ -90,7 +90,7 @@ class ManifestControllerTest {
         when(manifestService.saveManifest(eq(projectId), any(SaveManifestRequest.class), any()))
                 .thenReturn(sampleResponse);
 
-        mockMvc.perform(post("/api/projects/{projectId}/manifest", projectId)
+        mockMvc.perform(post("/api/v1/projects/{projectId}/manifest", projectId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
@@ -102,7 +102,7 @@ class ManifestControllerTest {
     void saveManifest_whenBlankContent_returnsBadRequest() throws Exception {
         SaveManifestRequest request = new SaveManifestRequest("");
 
-        mockMvc.perform(post("/api/projects/{projectId}/manifest", projectId)
+        mockMvc.perform(post("/api/v1/projects/{projectId}/manifest", projectId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
@@ -116,7 +116,7 @@ class ManifestControllerTest {
         when(manifestService.saveManifest(eq(projectId), any(SaveManifestRequest.class), any()))
                 .thenThrow(new ProjectNotFoundException("Project not found with id: " + projectId));
 
-        mockMvc.perform(post("/api/projects/{projectId}/manifest", projectId)
+        mockMvc.perform(post("/api/v1/projects/{projectId}/manifest", projectId)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound())
@@ -127,7 +127,7 @@ class ManifestControllerTest {
     void getLatestManifest_returnsOk() throws Exception {
         when(manifestService.getLatestManifest(eq(projectId), any())).thenReturn(sampleResponse);
 
-        mockMvc.perform(get("/api/projects/{projectId}/manifest", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/manifest", projectId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.schemaVersion").value("1.0"))
                 .andExpect(jsonPath("$.parsedData.project.name").value("Test Project"));
@@ -138,7 +138,7 @@ class ManifestControllerTest {
         when(manifestService.getLatestManifest(eq(projectId), any()))
                 .thenThrow(new ManifestNotFoundException("No manifest found for project: " + projectId));
 
-        mockMvc.perform(get("/api/projects/{projectId}/manifest", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/manifest", projectId))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.message").value("No manifest found for project: " + projectId));
     }
@@ -154,7 +154,7 @@ class ManifestControllerTest {
 
         when(manifestService.generateHandoffPackage(eq(projectId), any())).thenReturn(packageResponse);
 
-        mockMvc.perform(get("/api/projects/{projectId}/handoff-package", projectId))
+        mockMvc.perform(get("/api/v1/projects/{projectId}/handoff-package", projectId))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.projectName").value("Test Project"))
                 .andExpect(jsonPath("$.markdownPrompt").value(org.hamcrest.Matchers.containsString("Java 21")));

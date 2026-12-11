@@ -3,9 +3,11 @@ package com.llmhandoff.idempotency;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import jakarta.persistence.EntityManager;
 import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -13,12 +15,16 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
 class IdempotencyServiceTest {
 
     @Mock
     private IdempotencyKeyRepository repository;
+
+    @Mock
+    private EntityManager entityManager;
 
     @InjectMocks
     private IdempotencyService service;
@@ -40,8 +46,6 @@ class IdempotencyServiceTest {
         existing.setStatusCode(200);
         existing.setResponseBody("{\"ok\":true}");
 
-        when(repository.saveAndFlush(any(IdempotencyKey.class)))
-                .thenThrow(new DataIntegrityViolationException("duplicate"));
         when(repository.findByIdempotencyKeyAndScope("key-1", "scope-1"))
                 .thenReturn(Optional.of(existing));
 
@@ -50,20 +54,39 @@ class IdempotencyServiceTest {
         assertEquals(IdempotencyService.ClaimType.REPLAY, claim.type());
         assertSame(existing, claim.record());
         assertEquals("{\"ok\":true}", claim.record().getResponseBody());
+        verify(repository, never()).saveAndFlush(any());
     }
 
     @Test
     void tryStart_returnsInProgressForPendingKey() {
         IdempotencyKey existing = new IdempotencyKey("key-1", "scope-1");
 
-        when(repository.saveAndFlush(any(IdempotencyKey.class)))
-                .thenThrow(new DataIntegrityViolationException("duplicate"));
         when(repository.findByIdempotencyKeyAndScope("key-1", "scope-1"))
                 .thenReturn(Optional.of(existing));
 
         IdempotencyService.Claim claim = service.tryStart("key-1", "scope-1");
 
         assertEquals(IdempotencyService.ClaimType.IN_PROGRESS, claim.type());
+        verify(repository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void tryStart_returnsReplayWhenInsertLosesRace() {
+        IdempotencyKey existing = new IdempotencyKey("key-1", "scope-1");
+        existing.setStatusCode(200);
+        existing.setResponseBody("{\"ok\":true}");
+
+        when(repository.findByIdempotencyKeyAndScope("key-1", "scope-1"))
+                .thenReturn(Optional.empty(), Optional.of(existing));
+        when(repository.saveAndFlush(any(IdempotencyKey.class)))
+                .thenThrow(new DataIntegrityViolationException("duplicate"));
+        ReflectionTestUtils.setField(service, "entityManager", entityManager);
+
+        IdempotencyService.Claim claim = service.tryStart("key-1", "scope-1");
+
+        assertEquals(IdempotencyService.ClaimType.REPLAY, claim.type());
+        assertSame(existing, claim.record());
+        verify(entityManager).clear();
     }
 
     @Test

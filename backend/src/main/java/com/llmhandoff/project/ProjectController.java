@@ -15,7 +15,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 @RestController
-@RequestMapping("/api/projects")
+@RequestMapping("/api/v1/projects")
 public class ProjectController {
 
     private final ProjectService projectService;
@@ -31,7 +31,7 @@ public class ProjectController {
         UUID userId = userPrincipal != null ? userPrincipal.getId() : null;
         Project project = projectService.createProject(request, userId);
         return ResponseEntity
-                .created(URI.create("/api/projects/" + project.getId()))
+                .created(URI.create("/api/v1/projects/" + project.getId()))
                 .body(ProjectResponse.from(project));
     }
 

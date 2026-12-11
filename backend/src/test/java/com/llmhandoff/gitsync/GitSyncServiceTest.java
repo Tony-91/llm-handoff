@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -171,5 +172,42 @@ class GitSyncServiceTest {
         assertTrue(synced.isEmpty());
         verify(gitHubClient, never()).fetchManifestContent(anyString(), anyString());
         verify(manifestService, never()).saveManifest(any(UUID.class), any(SaveManifestRequest.class));
+    }
+
+    @Test
+    @DisplayName("handleGitHubWebhook propagates sync failure so the delivery can be retried")
+    void handleGitHubWebhook_propagatesSyncFailure() {
+        UUID secondProjectId = UUID.randomUUID();
+        Project secondProject = new Project("Second App", "Description");
+        ReflectionTestUtils.setField(secondProject, "id", secondProjectId);
+        secondProject.setRepoIdentifier("my-org/my-repo");
+        secondProject.setDefaultBranch("main");
+
+        ReflectionTestUtils.setField(project, "id", projectId);
+        project.setRepoIdentifier("my-org/my-repo");
+        project.setDefaultBranch("main");
+
+        String rawJson = "{\"schemaVersion\":\"1.0\"}";
+        ManifestData parsed = new ManifestData("1.0", null, null, null, null);
+        ManifestResponse response = new ManifestResponse(UUID.randomUUID(), projectId, "1.0", parsed, rawJson, Instant.now(), Instant.now());
+
+        when(projectRepository.findByRepoIdentifier("my-org/my-repo")).thenReturn(List.of(project, secondProject));
+        when(projectRepository.findById(projectId)).thenReturn(Optional.of(project));
+        when(projectRepository.findById(secondProjectId)).thenReturn(Optional.of(secondProject));
+        when(gitHubClient.fetchManifestContent("my-org/my-repo", "main"))
+                .thenReturn(rawJson)
+                .thenThrow(new GitSyncException("File not found on branch"));
+        when(manifestService.saveManifest(eq(projectId), any(SaveManifestRequest.class))).thenReturn(response);
+
+        GitSyncService.MapPayload payload = new GitSyncService.MapPayload(
+                new GitSyncService.WebhookRepository("my-org/my-repo"),
+                "refs/heads/main"
+        );
+
+        GitSyncException ex = assertThrows(GitSyncException.class, () -> gitSyncService.handleGitHubWebhook(payload));
+
+        assertEquals("Git sync failed: File not found on branch", ex.getMessage());
+        verify(manifestService).saveManifest(eq(projectId), any(SaveManifestRequest.class));
+        verify(gitHubClient, times(2)).fetchManifestContent("my-org/my-repo", "main");
     }
 }

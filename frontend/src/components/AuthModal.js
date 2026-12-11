@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 
-const API_BASE = '/api';
+const API_BASE = '/api/v1';
 const SHOW_GOOGLE_LOGIN = false;
 
 function AuthModal({ isOpen, onClose, onAuthSuccess }) {

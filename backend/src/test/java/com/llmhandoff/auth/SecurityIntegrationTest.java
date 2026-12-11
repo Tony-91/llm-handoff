@@ -26,13 +26,13 @@ class SecurityIntegrationTest {
 
     @Test
     void protectedEndpoint_withoutToken_returnsUnauthorized() throws Exception {
-        mockMvc.perform(get("/api/projects"))
+        mockMvc.perform(get("/api/v1/projects"))
                 .andExpect(status().isUnauthorized());
     }
 
     @Test
     void healthEndpoint_isPublic_returnsOk() throws Exception {
-        mockMvc.perform(get("/api/health"))
+        mockMvc.perform(get("/api/v1/health"))
                 .andExpect(status().isOk());
     }
 }

@@ -3,18 +3,18 @@
 - **HTTP protocol** — Client-server request/response over methods, status codes, headers. → Spring Boot on embedded Tomcat; `ResponseEntity` returns status codes in `AuthController`, `ProjectController`, `ManifestController`, `GitSyncController`.
 - **REST principles** — Stateless, resource-based, uniform interface. → `SessionCreationPolicy.STATELESS` in `SecurityConfig.java:57`; resources like `/api/projects/{id}/manifest`; all controllers are `@RestController`.
 - **JSON** — Text format for request/response bodies. → Jackson via `spring-boot-starter-web`; DTO records (`CreateProjectRequest`, `ManifestResponse`); `@RequestBody`/`@ResponseBody` everywhere.
-- **API endpoints and resources** — URLs identifying resources/operations. → `POST /api/auth/register|login`, `GET /api/auth/me`, `POST/GET /api/projects`, `GET /api/projects/{id}`, `/api/projects/{id}/manifest`, `/api/health`.
+- **API endpoints and resources** — URLs identifying resources/operations. → `POST /api/v1/auth/register|login`, `GET /api/v1/auth/me`, `POST/GET /api/v1/projects`, `GET /api/v1/projects/{id}`, `/api/v1/projects/{id}/manifest`, `/api/v1/health`.
 - **HTTP methods** — GET read, POST create, PUT replace, PATCH partial, DELETE remove. → GET/POST/PUT used (`GitSyncController` uses `@PutMapping` for git-config); **PATCH and DELETE are missing** (no update/delete endpoints exist).
 - **Status codes** — Semantic HTTP result codes. → 200 (`ResponseEntity.ok`), 201 with `Location` header (`ProjectController:34`), 400 (`GlobalExceptionHandler`), 401 (auth entry point `SecurityConfig:60`), 404 (`ProjectNotFoundException`/`ManifestNotFoundException` handlers), 500 (generic handler `GlobalExceptionHandler:87`); **403 missing** (no forbidden/role-denied path).
 
 ## Phase 2: API Design
 
-- **Resource modeling** — Naming + hierarchy of resources. → `/api/projects` with sub-resources `/manifest`, `/handoff-package`; action-style endpoints `/sync-git`, `/generate-manifest`, `/webhooks/github` are RPC-ish rather than pure REST.
+- **Resource modeling** — Naming + hierarchy of resources. → `/api/v1/projects` with sub-resources `/manifest`, `/handoff-package`; action-style endpoints `/sync-git`, `/generate-manifest`, `/webhooks/github` are RPC-ish rather than pure REST.
 - **Request/response design** — Typed DTOs in/out. → Records: `RegisterRequest`, `LoginRequest`, `CreateProjectRequest`, `UpdateGitConfigRequest`, `SaveManifestRequest` → `AuthResponse`, `ProjectResponse`, `ManifestResponse`, `HandoffPackageResponse`.
 - **Query parameters and filtering** — `?key=value` filters on collections. → **Missing** — no `@RequestParam` anywhere; `GET /api/projects` returns everything.
 - **Pagination** — offset/limit or cursor for large collections. → **Missing** — repositories return `List<>`; no `Pageable`/`Page`.
 - **Sorting** — Client-controlled ordering. → Partial — only fixed `OrderByCreatedAtDesc` in `ProjectRepository`; no sort parameter.
-- **API versioning** — v1 in URL/header to evolve API. → **Missing** — only `/api` prefix, no version segment or header.
+- **API versioning** — v1 in URL/header to evolve API. → Implemented via URL path prefix — all controllers use `/api/v1/...` (`AuthController`, `ProjectController`, `ManifestController`, `GitSyncController`, `HealthController`); frontend `API_BASE = '/api/v1'`; security matchers updated. v2 would introduce a parallel `/api/v2` controller set alongside v1.
 - **Error response formats** — Consistent error body shape. → `ErrorResponse` record (message, details, timestamp, errors list) + `GlobalExceptionHandler` `@RestControllerAdvice`.
 - **Request validation** — Reject malformed input early. → `@Valid` + `jakarta.validation` (`@NotBlank`, `@Email`, `@Size`) on DTOs; violations → 400 via `MethodArgumentNotValidException` handler.
 
@@ -62,7 +62,7 @@
 - **Endpoint documentation** — Describe each endpoint. → Partial — only Javadoc comments on `GitSyncController` methods; `AuthController`/`ProjectController`/`ManifestController` have none.
 - **Request/response examples** — Sample payloads per endpoint. → **Missing** as docs (JSON examples exist implicitly in tests like `ManifestControllerTest:58`).
 - **Authentication documentation** — How to authenticate. → Partial — README mentions GitHub OAuth login and Bearer token flow; no dedicated auth guide.
-- **API versioning documentation** — Version policy docs. → **Missing** (no versioning exists to document).
+- **API versioning documentation** — Version policy docs. → Partial — `/api/v1` prefix is the de facto version; no written policy on when/how to cut v2.
 
 ## Phase 8: Performance & Security
 
@@ -89,4 +89,4 @@
 - **Blue-green deployments** — Zero-downtime cutover. → **Missing** — single docker-compose stack.
 - **Rollback strategies** — Revert bad releases safely. → **Missing** — Flyway is forward-only (no undo migrations); no rollback docs/runbook.
 
-**Summary:** Strong coverage in fundamentals, validation, error handling, auth (JWT+OAuth2), DB migrations, and observability. Main gaps: pagination/query params, API versioning, RBAC beyond a single role, token refresh, caching/rate limiting, OpenAPI docs, contract/coverage testing, graceful shutdown, and deployment strategies (blue-green/rollback).
+**Summary:** Strong coverage in fundamentals, validation, error handling, auth (JWT+OAuth2), DB migrations, and observability. Main gaps: pagination/query params, RBAC beyond a single role, token refresh, caching/rate limiting, OpenAPI docs, contract/coverage testing, graceful shutdown, and deployment strategies (blue-green/rollback).

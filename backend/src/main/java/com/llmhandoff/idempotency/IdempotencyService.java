@@ -1,5 +1,8 @@
 package com.llmhandoff.idempotency;
 
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -22,6 +25,9 @@ public class IdempotencyService {
 
     private final IdempotencyKeyRepository repository;
 
+    @PersistenceContext
+    private EntityManager entityManager;
+
     public IdempotencyService(IdempotencyKeyRepository repository) {
         this.repository = repository;
     }
@@ -35,18 +41,26 @@ public class IdempotencyService {
      */
     @Transactional
     public Claim tryStart(String idempotencyKey, String scope) {
+        Optional<IdempotencyKey> existing = repository.findByIdempotencyKeyAndScope(idempotencyKey, scope);
+        if (existing.isPresent()) {
+            return claimFor(existing.get());
+        }
         try {
             IdempotencyKey record = repository.saveAndFlush(new IdempotencyKey(idempotencyKey, scope));
             return new Claim(record, ClaimType.EXECUTE);
         } catch (DataIntegrityViolationException e) {
-            IdempotencyKey existing = repository
+            // A concurrent request won the insert race. The failed entity is still
+            // managed by the persistence context, so clear it before re-reading.
+            entityManager.clear();
+            IdempotencyKey raced = repository
                     .findByIdempotencyKeyAndScope(idempotencyKey, scope)
                     .orElseThrow(() -> e);
-            if (existing.getResponseBody() == null) {
-                return new Claim(existing, ClaimType.IN_PROGRESS);
-            }
-            return new Claim(existing, ClaimType.REPLAY);
+            return claimFor(raced);
         }
+    }
+
+    private Claim claimFor(IdempotencyKey record) {
+        return new Claim(record, record.getResponseBody() == null ? ClaimType.IN_PROGRESS : ClaimType.REPLAY);
     }
 
     @Transactional
